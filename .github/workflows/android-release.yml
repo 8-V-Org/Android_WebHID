@@ -80,7 +80,7 @@ jobs:
         run: ./gradlew assembleRelease bundleRelease --no-daemon
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: webhid-release-artifacts
           path: |
