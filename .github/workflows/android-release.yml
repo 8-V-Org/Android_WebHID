@@ -1,0 +1,104 @@
+name: Android WebHID Build & Play Release
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      publish_to_play:
+        description: "Publish signed .aab to Google Play Console"
+        type: boolean
+        default: false
+      track:
+        description: "Google Play track"
+        type: choice
+        options:
+          - internal
+          - alpha
+        default: internal
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit tests and debug build
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+  release-and-publish:
+    needs: build-and-test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: play-release
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Decode upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/webhid-upload.jks"
+          fi
+
+      - name: Build signed release APK and AAB
+        env:
+          WEBHID_KEYSTORE_PATH: ${{ runner.temp }}/webhid-upload.jks
+          WEBHID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          WEBHID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          WEBHID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease bundleRelease --no-daemon
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: webhid-release-artifacts
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
+
+      - name: Publish AAB to Google Play Console
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_to_play) || startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          PLAY_SA_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          python3 -m pip install --quiet google-api-python-client google-auth
+          printf '%s' "$PLAY_SA_JSON" > "${{ runner.temp }}/play-sa.json"
+          TRACK="${{ inputs.track || 'internal' }}"
+          python3 scripts/publish_play.py \
+            --package org.eightv.webhid \
+            --aab app/build/outputs/bundle/release/app-release.aab \
+            --track "$TRACK" \
+            --status completed \
+            --service-account "${{ runner.temp }}/play-sa.json"
+          rm -f "${{ runner.temp }}/play-sa.json" "${{ runner.temp }}/webhid-upload.jks"
