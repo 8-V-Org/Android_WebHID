@@ -47,6 +47,8 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: play-release
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -102,3 +104,21 @@ jobs:
             --status completed \
             --service-account "${{ runner.temp }}/play-sa.json"
           rm -f "${{ runner.temp }}/play-sa.json" "${{ runner.temp }}/webhid-upload.jks"
+
+      - name: Publish signed APK to GitHub Releases
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_to_play) || startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(date -u +%Y%m%d-%H%M)"
+          fi
+          APK_OUT="WebHID-Bridge-${TAG}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_OUT" --clobber
+          else
+            gh release create "$TAG" "$APK_OUT" --title "WebHID Bridge ${TAG}" --generate-notes
+          fi

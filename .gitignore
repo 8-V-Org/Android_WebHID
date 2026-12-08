@@ -19,3 +19,5 @@ local.properties
 keystore.properties
 *play-service-account*.json
 *.bak
+*.local.md
+MAINTAINER_NOTES.local.md
