@@ -87,8 +87,9 @@ def main() -> int:
             temp_symbols_path = None
 
     if symbols_zip.is_file():
+        sym_media = None
         try:
-            sym_media = MediaFileUpload(str(symbols_zip), mimetype="application/octet-stream", resumable=True)
+            sym_media = MediaFileUpload(str(symbols_zip), mimetype="application/octet-stream", resumable=False)
             service.edits().deobfuscationfiles().upload(
                 packageName=args.package,
                 editId=edit_id,
@@ -98,8 +99,13 @@ def main() -> int:
             ).execute()
             print(f"Uploaded nativeCode debug symbols from {symbols_zip.name} for versionCode={version_code}")
         finally:
+            if sym_media is not None and getattr(sym_media, "_fd", None) is not None:
+                sym_media._fd.close()
             if temp_symbols_path is not None:
-                temp_symbols_path.unlink(missing_ok=True)
+                try:
+                    temp_symbols_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     service.edits().tracks().update(
         packageName=args.package,
