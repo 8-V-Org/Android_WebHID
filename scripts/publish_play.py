@@ -4,6 +4,8 @@
 import argparse
 import os
 import sys
+import tempfile
+import zipfile
 from pathlib import Path
 
 from google.oauth2 import service_account
@@ -64,6 +66,40 @@ def main() -> int:
     ).execute()
     version_code = bundle["versionCode"]
     print(f"Uploaded AAB: versionCode={version_code}, sha256={bundle.get('sha256')}")
+
+    # Upload native debug symbols if available (or extract .so ABIs from AAB as symbol zip)
+    symbols_zip = Path("app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip")
+    temp_symbols_path: Path | None = None
+    if not symbols_zip.is_file():
+        with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tf:
+            temp_symbols_path = Path(tf.name)
+        with zipfile.ZipFile(aab_path, "r") as zin, zipfile.ZipFile(temp_symbols_path, "w", zipfile.ZIP_DEFLATED) as zout:
+            so_count = 0
+            for entry in zin.infolist():
+                if entry.filename.startswith("base/lib/") and entry.filename.endswith(".so"):
+                    rel_name = entry.filename.removeprefix("base/lib/")
+                    zout.writestr(rel_name, zin.read(entry.filename))
+                    so_count += 1
+        if so_count > 0:
+            symbols_zip = temp_symbols_path
+        else:
+            temp_symbols_path.unlink(missing_ok=True)
+            temp_symbols_path = None
+
+    if symbols_zip.is_file():
+        try:
+            sym_media = MediaFileUpload(str(symbols_zip), mimetype="application/octet-stream", resumable=True)
+            service.edits().deobfuscationfiles().upload(
+                packageName=args.package,
+                editId=edit_id,
+                apkVersionCode=version_code,
+                deobfuscationFileType="nativeCode",
+                media_body=sym_media,
+            ).execute()
+            print(f"Uploaded nativeCode debug symbols from {symbols_zip.name} for versionCode={version_code}")
+        finally:
+            if temp_symbols_path is not None:
+                temp_symbols_path.unlink(missing_ok=True)
 
     service.edits().tracks().update(
         packageName=args.package,

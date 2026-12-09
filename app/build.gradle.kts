@@ -35,8 +35,8 @@ android {
     applicationId = "org.eightv.webhid"
     minSdk = 29
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.0.2"
+    versionCode = 4
+    versionName = "1.0.3"
   }
 
   signingConfigs {
@@ -58,6 +58,14 @@ android {
         signingConfig = signingConfigs.getByName("release")
       }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      val hasNdk = !System.getenv("ANDROID_NDK_HOME").isNullOrBlank() ||
+        file("${System.getenv("LOCALAPPDATA") ?: ""}/Android/Sdk/ndk").exists() ||
+        file("${System.getenv("ANDROID_HOME") ?: ""}/ndk").exists()
+      if (hasNdk) {
+        ndk {
+          debugSymbolLevel = "FULL"
+        }
+      }
     }
   }
 
