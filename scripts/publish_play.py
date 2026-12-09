@@ -107,6 +107,23 @@ def main() -> int:
                 except OSError:
                     pass
 
+    # Upload R8/ProGuard deobfuscation mapping if present
+    mapping_txt = Path("app/build/outputs/mapping/release/mapping.txt")
+    if mapping_txt.is_file():
+        map_media = MediaFileUpload(str(mapping_txt), mimetype="application/octet-stream", resumable=False)
+        try:
+            service.edits().deobfuscationfiles().upload(
+                packageName=args.package,
+                editId=edit_id,
+                apkVersionCode=version_code,
+                deobfuscationFileType="proguard",
+                media_body=map_media,
+            ).execute()
+            print(f"Uploaded proguard mapping.txt for versionCode={version_code}")
+        finally:
+            if getattr(map_media, "_fd", None) is not None:
+                map_media._fd.close()
+
     service.edits().tracks().update(
         packageName=args.package,
         editId=edit_id,
