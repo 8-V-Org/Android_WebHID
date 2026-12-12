@@ -2,7 +2,7 @@
 androidGradlePlugin = "9.0.1"
 androidxCore = "1.18.0"
 androidxActivity = "1.13.0"
-androidxComposeBom = "2026.03.01"
+androidxComposeBom = "2026.12.00"
 androidxWebkit = "1.13.0"
 json = "20240303"
 junit = "4.13.2"
