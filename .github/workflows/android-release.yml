@@ -44,7 +44,7 @@ jobs:
 
   release-and-publish:
     needs: build-and-test
-    if: github.event_name != 'pull_request'
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_to_play) }}
     runs-on: ubuntu-latest
     environment: play-release
     permissions:
@@ -81,16 +81,7 @@ jobs:
           WEBHID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease bundleRelease --no-daemon
 
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: webhid-release-artifacts
-          path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/release/app-release.aab
-
       - name: Publish AAB to Google Play Console
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_to_play) || startsWith(github.ref, 'refs/tags/v') }}
         env:
           PLAY_SA_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
@@ -103,10 +94,8 @@ jobs:
             --track "$TRACK" \
             --status completed \
             --service-account "${{ runner.temp }}/play-sa.json"
-          rm -f "${{ runner.temp }}/play-sa.json" "${{ runner.temp }}/webhid-upload.jks"
 
       - name: Publish signed APK to GitHub Releases
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_to_play) || startsWith(github.ref, 'refs/tags/v') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -122,3 +111,7 @@ jobs:
           else
             gh release create "$TAG" "$APK_OUT" --title "WebHID Bridge ${TAG}" --generate-notes
           fi
+
+      - name: Scrub temporary signing and Play credentials
+        if: always()
+        run: rm -f "${{ runner.temp }}/play-sa.json" "${{ runner.temp }}/webhid-upload.jks"
